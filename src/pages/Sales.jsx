@@ -15,6 +15,32 @@ import {
 const formatCurrency = (amount) =>
   `Rs. ${Number(amount || 0).toLocaleString("en-PK")}`;
 
+// Update these defaults, or save the same fields in localStorage under
+// "appliance-pos-shop-details" to show your shop's actual details on receipts.
+const DEFAULT_SHOP_DETAILS = {
+  name: "Appliance POS",
+  address: "",
+  phone: "",
+};
+
+const getShopDetails = () => {
+  try {
+    return {
+      ...DEFAULT_SHOP_DETAILS,
+      ...(JSON.parse(localStorage.getItem("appliance-pos-shop-details")) || {}),
+    };
+  } catch {
+    return DEFAULT_SHOP_DETAILS;
+  }
+};
+
+const getProductImage = (product) =>
+  product?.image ||
+  product?.imageUrl ||
+  product?.photo ||
+  product?.thumbnail ||
+  "";
+
 const Sales = () => {
   const [products, setProducts] = useState(() => {
     try {
@@ -46,6 +72,8 @@ const Sales = () => {
   const [lastSale, setLastSale] = useState(null);
   const [showInvoice, setShowInvoice] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [printDate, setPrintDate] = useState(new Date());
+  const [shopDetails] = useState(getShopDetails);
 
   useEffect(() => {
     localStorage.setItem("appliance-pos-products", JSON.stringify(products));
@@ -250,6 +278,7 @@ const Sales = () => {
         id: item.id,
         name: item.name,
         sku: item.sku,
+        image: getProductImage(item),
         quantity: item.cartQuantity,
         price: item.sellingPrice,
         total: item.sellingPrice * item.cartQuantity,
@@ -298,6 +327,8 @@ const Sales = () => {
 
   const printInvoice = (sale = lastSale) => {
     if (!sale) return;
+    const printedAt = new Date();
+    setPrintDate(printedAt);
 
     const invoiceWindow = window.open("", "_blank");
     if (!invoiceWindow) {
@@ -313,9 +344,11 @@ const Sales = () => {
         <style>
           body { font-family: Arial, sans-serif; padding: 35px; color: #222; }
           .header { text-align: center; border-bottom: 2px solid #ddd; padding-bottom: 15px; }
+          .shop-details { line-height: 1.5; color: #555; }
           .details { margin: 25px 0; line-height: 1.8; }
           table { width: 100%; border-collapse: collapse; }
           th, td { border-bottom: 1px solid #ddd; padding: 12px; text-align: left; }
+          .product-image { width: 48px; height: 48px; object-fit: contain; }
           .total { margin-top: 25px; text-align: right; line-height: 2; }
           .footer { margin-top: 40px; text-align: center; }
           @media print { button { display: none; } }
@@ -323,23 +356,29 @@ const Sales = () => {
       </head>
       <body>
         <div class="header">
-          <h1>Appliance POS</h1>
+          <h1>${escapeHTML(shopDetails.name || "Appliance POS")}</h1>
+          <div class="shop-details">
+            ${shopDetails.address ? `<div>${escapeHTML(shopDetails.address)}</div>` : ""}
+            ${shopDetails.phone ? `<div>Phone: ${escapeHTML(shopDetails.phone)}</div>` : ""}
+          </div>
           <p>Sales Invoice</p>
           <h3>${escapeHTML(sale.invoiceNumber)}</h3>
         </div>
         <div class="details">
           <strong>Customer:</strong> ${escapeHTML(sale.customer?.name)}<br/>
           <strong>Phone:</strong> ${escapeHTML(sale.customer?.phone || "N/A")}<br/>
-          <strong>Date:</strong> ${new Date(sale.date).toLocaleString()}<br/>
+          <strong>Receipt Date:</strong> ${new Date(sale.date).toLocaleString()}<br/>
+          <strong>Print Date:</strong> ${printedAt.toLocaleString()}<br/>
           <strong>Payment:</strong> ${escapeHTML(sale.paymentMethod)}
         </div>
         <table>
-          <thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
+          <thead><tr><th>Image</th><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
           <tbody>
             ${sale.items
               .map(
                 (item) => `
               <tr>
+                <td>${item.image ? `<img class="product-image" src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}" />` : "—"}</td>
                 <td>${escapeHTML(item.name)}</td>
                 <td>${item.quantity}</td>
                 <td>${formatCurrency(item.price)}</td>
@@ -369,6 +408,7 @@ const Sales = () => {
   };
 
   const printHistoryInvoice = (sale) => {
+    setPrintDate(new Date());
     setLastSale(sale);
     setShowHistory(false);
     setShowInvoice(true);
@@ -450,11 +490,22 @@ const Sales = () => {
                 key={product.id}
                 className="bg-white border border-slate-200 rounded-xl p-5 hover:border-teal-400 transition"
               >
-                <div className="flex justify-between items-start">
-                  <div className="bg-teal-50 p-3 rounded-lg">
-                    <Package className="text-teal-600" size={25} />
+                <div className="flex justify-between items-start gap-3">
+                  <div className="w-28 h-24 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden">
+                    {getProductImage(product) ? (
+                      <img
+                        src={getProductImage(product)}
+                        alt={product.name}
+                        className="w-full h-full object-contain"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <Package className="text-teal-600" size={30} />
+                    )}
                   </div>
-                  <span className="text-xs bg-green-50 text-green-700 px-3 py-1 rounded-full">
+                  <span className="text-xs bg-green-50 text-green-700 px-3 py-1 rounded-full whitespace-nowrap">
                     Stock: {product.quantity}
                   </span>
                 </div>
@@ -522,13 +573,26 @@ const Sales = () => {
                 cart.map((item) => (
                   <div key={item.id} className="border-b border-slate-100 pb-4">
                     <div className="flex justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-sm text-slate-800">
-                          {item.name}
-                        </p>
-                        <p className="text-xs text-slate-400 mt-1">
-                          {formatCurrency(item.sellingPrice)}
-                        </p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-14 h-14 shrink-0 rounded-lg bg-slate-50 flex items-center justify-center overflow-hidden">
+                          {getProductImage(item) ? (
+                            <img
+                              src={getProductImage(item)}
+                              alt={item.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <Package className="text-teal-600" size={22} />
+                          )}
+                        </div>
+                        <div>
+                          <p className="font-semibold text-sm text-slate-800">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-slate-400 mt-1">
+                            {formatCurrency(item.sellingPrice)}
+                          </p>
+                        </div>
                       </div>
                       <button
                         onClick={() => removeItem(item.id)}
@@ -749,6 +813,9 @@ const Sales = () => {
               >
                 <option value="Cash">Cash</option>
                 <option value="Bank Transfer">Bank Transfer</option>
+                <option value="EasyPaisa">EasyPaisa</option>
+                <option value="JazzCash">JazzCash</option>
+                <option value="Other Wallet">Other Wallet</option>
                 <option value="Credit">Credit / Khata</option>
               </select>
             </div>
@@ -929,8 +996,18 @@ const Sales = () => {
         <Modal title="Invoice Preview" onClose={() => setShowInvoice(false)}>
           <div className="space-y-4">
             <div className="text-center border-b pb-4">
-              <h2 className="text-2xl font-bold">Appliance POS</h2>
-              <p className="text-sm text-slate-500">Sales Invoice</p>
+              <h2 className="text-2xl font-bold">
+                {shopDetails.name || "Appliance POS"}
+              </h2>
+              {shopDetails.address && (
+                <p className="text-sm text-slate-500">{shopDetails.address}</p>
+              )}
+              {shopDetails.phone && (
+                <p className="text-sm text-slate-500">
+                  Phone: {shopDetails.phone}
+                </p>
+              )}
+              <p className="text-sm text-slate-500 mt-1">Sales Invoice</p>
               <p className="font-semibold mt-2">{lastSale.invoiceNumber}</p>
             </div>
             <p className="text-sm">Customer: {lastSale.customer?.name}</p>
@@ -938,16 +1015,28 @@ const Sales = () => {
               Phone: {lastSale.customer?.phone || "N/A"}
             </p>
             <p className="text-sm">
-              Date: {new Date(lastSale.date).toLocaleString()}
+              Receipt Date: {new Date(lastSale.date).toLocaleString()}
             </p>
+            <p className="text-sm">Print Date: {printDate.toLocaleString()}</p>
             {lastSale.items.map((item) => (
               <div
                 key={item.id}
-                className="flex justify-between border-b pb-2 text-sm"
+                className="flex items-center justify-between gap-3 border-b pb-2 text-sm"
               >
-                <span>
-                  {item.name} × {item.quantity}
-                </span>
+                <div className="flex items-center gap-3 min-w-0">
+                  {item.image ? (
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="w-12 h-12 object-contain rounded bg-slate-50"
+                    />
+                  ) : (
+                    <Package className="text-teal-600 shrink-0" size={22} />
+                  )}
+                  <span>
+                    {item.name} × {item.quantity}
+                  </span>
+                </div>
                 <span className="font-semibold">
                   {formatCurrency(item.total)}
                 </span>
